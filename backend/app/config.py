@@ -28,9 +28,6 @@ class Settings(BaseSettings):
             url = url.replace("postgresql://", "postgresql+asyncpg://", 1)
         return url
     
-    # Redis
-    REDIS_URL: str = "redis://redis:6379/0"
-    
     # LLM API Keys
     ANTHROPIC_API_KEY: Optional[str] = None
     VOYAGE_API_KEY: Optional[str] = None
@@ -48,9 +45,6 @@ class Settings(BaseSettings):
     
     # Rate Limiting
     TRIAGE_RATE_LIMIT: str = "100/hour"
-    
-    # PII Redaction
-    PRESIDIO_ANALYZER_LANGUAGE: str = "en"
     
     # Vector Search
     EMBEDDING_DIMENSION: int = 1024

@@ -1,0 +1,26 @@
+# FastAPI & Web
+fastapi>=0.111.0
+uvicorn[standard]>=0.30.0
+python-multipart>=0.0.9
+
+# Database
+sqlalchemy[asyncio]>=2.0.0
+asyncpg>=0.29.0
+alembic>=1.13.0
+pgvector>=0.2.5
+
+# LLM
+langchain-anthropic>=0.1.0
+
+# Embeddings
+voyageai>=0.2.0
+
+# Configuration & Validation
+pydantic>=2.7.0
+pydantic-settings>=2.2.0
+
+# Utilities
+python-dotenv>=1.0.0
+structlog>=24.1.0
+prometheus-client>=0.20.0
+tenacity>=8.3.0
