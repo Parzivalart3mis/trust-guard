@@ -1,9 +1,24 @@
-"""Vercel serverless entry point — routes all requests to the FastAPI app."""
+"""Vercel serverless entry point.
 
-import sys
+Vercel's Python runtime looks for a module-level ASGI callable named ``app``.
+Requests reach this function through the rewrites in ``vercel.json``; the
+original request path is preserved, so the FastAPI router still sees
+``/api/v1/...`` and the docs routes still resolve.
+"""
+
 import os
+import sys
+from pathlib import Path
 
-# Add backend/ to path so `app.*` imports resolve
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "backend"))
+# `backend/` must be importable before any `app.*` import resolves.
+BACKEND_DIR = Path(__file__).resolve().parent.parent / "backend"
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
 
-from app.main import app  # noqa: F401 — Vercel detects the `app` ASGI callable
+# Serverless invocations are short-lived; JSON logs are what the platform
+# collects, and a cold start should not expect a .env file to be present.
+os.environ.setdefault("DEBUG", "false")
+
+from app.main import app  # noqa: E402 — Vercel detects the `app` callable
+
+__all__ = ["app"]

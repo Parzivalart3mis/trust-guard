@@ -1,4 +1,8 @@
-version: '3.9'
+# Local development stack.
+#
+# The previous version defined a `worker` service running `celery -A app.worker`,
+# but no such module existed — `docker compose up` failed on it every time.
+# Triage now runs in FastAPI background tasks, so no broker is needed.
 
 services:
   db:
@@ -7,21 +11,15 @@ services:
       POSTGRES_DB: trust_safety
       POSTGRES_USER: tsagent
       POSTGRES_PASSWORD: tsagent_dev
+    ports:
+      - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U tsagent -d trust_safety"]
       interval: 5s
       timeout: 5s
-      retries: 5
-
-  redis:
-    image: redis:7-alpine
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
+      retries: 10
 
   backend:
     build:
@@ -29,29 +27,17 @@ services:
       dockerfile: Dockerfile
     env_file:
       - .env
+    environment:
+      # Override the host so the container reaches the db service, not localhost.
+      DATABASE_URL: postgresql+asyncpg://tsagent:tsagent_dev@db:5432/trust_safety
     ports:
       - "8000:8000"
     depends_on:
       db:
         condition: service_healthy
-      redis:
-        condition: service_healthy
     volumes:
       - ./backend:/app
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
-
-  worker:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
-    env_file:
-      - .env
-    depends_on:
-      db:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    command: celery -A app.worker worker --loglevel=info --concurrency=2
 
   frontend:
     build:
@@ -63,6 +49,7 @@ services:
       - backend
     volumes:
       - ./frontend/src:/app/src
+      - ./frontend/index.html:/app/index.html
 
 volumes:
   pgdata:

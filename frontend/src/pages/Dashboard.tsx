@@ -1,330 +1,508 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { motion } from 'framer-motion'
 import {
-  ChartPieIcon,
-  ExclamationTriangleIcon,
-  ClockIcon,
-  CheckCircleIcon,
-} from '@heroicons/react/24/outline'
-import { getDashboardStats, DashboardStats } from '../api/client'
-import {
-  BarChart,
+  Area,
+  AreaChart,
   Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
   XAxis,
   YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  PieChart,
-  Pie,
-  Cell,
 } from 'recharts'
+import {
+  ChartPieIcon,
+  ClockIcon,
+  ExclamationTriangleIcon,
+  InboxStackIcon,
+} from '@heroicons/react/24/outline'
 
-const SEVERITY_META: Record<string, { label: string; color: string; bg: string; text: string }> = {
-  P0_critical: { label: 'P0 Critical', color: '#dc2626', bg: 'bg-red-100', text: 'text-red-700' },
-  P1_high: { label: 'P1 High', color: '#ea580c', bg: 'bg-orange-100', text: 'text-orange-700' },
-  P2_medium: { label: 'P2 Medium', color: '#ca8a04', bg: 'bg-yellow-100', text: 'text-yellow-700' },
-  P3_low: { label: 'P3 Low', color: '#16a34a', bg: 'bg-green-100', text: 'text-green-700' },
-  P4_informational: { label: 'P4 Info', color: '#0891b2', bg: 'bg-cyan-100', text: 'text-cyan-700' },
-}
+import {
+  apiErrorMessage,
+  getDashboardStats,
+  getTrends,
+  type DashboardStats,
+  type TrendData,
+} from '../api/client'
+import {
+  CATEGORY_COLORS,
+  CATEGORY_LABELS,
+  SEVERITY_META,
+  formatDuration,
+  formatLabel,
+  formatPercent,
+} from '../lib/labels'
 
 export default function Dashboard() {
   const [stats, setStats] = useState<DashboardStats | null>(null)
+  const [trend, setTrend] = useState<TrendData | null>(null)
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    getDashboardStats()
-      .then(setStats)
-      .catch((e) => console.error('Failed to fetch stats:', e))
+    Promise.all([getDashboardStats(), getTrends('volume', '7d', 'daily').catch(() => null)])
+      .then(([statsData, trendData]) => {
+        setStats(statsData)
+        setTrend(trendData)
+      })
+      .catch((err) => setError(apiErrorMessage(err, 'Could not load dashboard data')))
       .finally(() => setLoading(false))
   }, [])
 
-  if (loading) {
-    return (
-      <div className="space-y-6 animate-pulse">
-        <div className="h-8 w-48 bg-gray-200 rounded" />
-        <div className="grid grid-cols-4 gap-4">
-          {[...Array(4)].map((_, i) => (
-            <div key={i} className="h-28 bg-gray-200 rounded-xl" />
-          ))}
-        </div>
-        <div className="grid grid-cols-2 gap-6">
-          <div className="h-72 bg-gray-200 rounded-xl" />
-          <div className="h-72 bg-gray-200 rounded-xl" />
-        </div>
-      </div>
-    )
-  }
+  if (loading) return <DashboardSkeleton />
 
-  if (!stats) {
+  if (error || !stats) {
     return (
-      <div className="flex flex-col items-center justify-center h-96 text-center">
-        <ExclamationTriangleIcon className="w-12 h-12 text-gray-300 mb-4" />
-        <p className="text-gray-500 font-medium">Failed to load dashboard data</p>
-        <p className="text-sm text-gray-400 mt-1">Check that the backend is running</p>
+      <div className="flex h-96 flex-col items-center justify-center text-center">
+        <ExclamationTriangleIcon className="mb-4 h-12 w-12 text-gray-300" />
+        <p className="font-medium text-gray-600">Failed to load dashboard data</p>
+        <p className="mt-1 max-w-sm text-sm text-gray-400">
+          {error ?? 'Check that the backend is running.'}
+        </p>
       </div>
     )
   }
 
   const severityData = Object.entries(stats.severity_distribution)
-    .filter(([, v]) => v > 0)
+    .filter(([, value]) => value > 0)
     .map(([key, value]) => ({
       name: key,
       value,
       label: SEVERITY_META[key]?.label ?? key,
-      color: SEVERITY_META[key]?.color ?? '#6b7280',
+      color: SEVERITY_META[key]?.chart ?? '#6b7280',
     }))
 
   const categoryData = Object.entries(stats.category_distribution)
     .filter(([, value]) => value > 0)
     .map(([key, value]) => ({
-      name: key.replace(/_/g, ' '),
+      name: CATEGORY_LABELS[key] ?? formatLabel(key),
       value,
+      color: CATEGORY_COLORS[key]?.chart ?? '#3b82f6',
     }))
     .sort((a, b) => b.value - a.value)
-    .slice(0, 8)
+
+  const trendData = (trend?.data ?? []).map((point) => ({
+    label: point.bucket.slice(5, 10), // MM-DD
+    value: point.count,
+  }))
+
+  const hasTriageData = severityData.length > 0
 
   return (
-    <div className="space-y-6">
+    <motion.div
+      initial={{ opacity: 0, y: 12 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.3 }}
+      className="space-y-6"
+    >
       {/* Header */}
-      <div className="flex items-start justify-between">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Dashboard</h1>
-          <p className="text-sm text-gray-500 mt-1">Overview of triage system performance</p>
+          <p className="mt-1 text-sm text-gray-500">Triage system overview</p>
         </div>
-        <span className="text-xs text-gray-400 bg-gray-100 px-2.5 py-1 rounded-full font-medium">
+        <span className="inline-flex w-fit items-center gap-1.5 rounded-full bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-500">
+          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
           Live
         </span>
       </div>
 
-      {/* KPI Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+      {/* KPIs */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
-          title="Total Reports"
+          title="Total reports"
           value={stats.total_reports.toLocaleString()}
           icon={ChartPieIcon}
-          badge={`+${stats.reports_today} today`}
-          badgeColor="blue"
+          badge={stats.reports_today > 0 ? `+${stats.reports_today} today` : undefined}
+          subtitle={stats.reports_today === 0 ? 'none today' : undefined}
+          tone="blue"
         />
         <StatCard
-          title="Avg Triage Time"
-          value={`${(stats.avg_triage_time_ms / 1000).toFixed(1)}s`}
+          title="Pending review"
+          value={stats.pending_review.toLocaleString()}
+          icon={InboxStackIcon}
+          subtitle="awaiting a decision"
+          tone={stats.pending_review > 0 ? 'orange' : 'gray'}
+          href="/app/reports?status=human_review"
+        />
+        <StatCard
+          title="Avg triage time"
+          value={stats.avg_triage_time_ms > 0 ? formatDuration(stats.avg_triage_time_ms) : '—'}
           icon={ClockIcon}
           subtitle="per report"
-          badgeColor="gray"
+          tone="gray"
         />
         <StatCard
-          title="Auto Actionable"
-          value={`${(stats.auto_actionable_rate * 100).toFixed(0)}%`}
-          icon={CheckCircleIcon}
-          subtitle="of triaged reports"
-          badgeColor="green"
-        />
-        <StatCard
-          title="Escalation Rate"
-          value={`${(stats.escalation_rate * 100).toFixed(0)}%`}
+          title="Escalation rate"
+          value={formatPercent(stats.escalation_rate)}
           icon={ExclamationTriangleIcon}
           subtitle="to human review"
-          badgeColor="orange"
+          tone="orange"
         />
       </div>
 
-      {/* Charts Row */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Severity Distribution */}
-        <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-6">
-          <h3 className="text-base font-semibold text-gray-900 mb-4">Severity Distribution</h3>
-          {severityData.length === 0 ? (
-            <EmptyChart label="No triaged reports yet" />
-          ) : (
-            <div className="flex items-center gap-6">
-              <div className="w-44 h-44 shrink-0">
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie
-                      data={severityData}
-                      cx="50%"
-                      cy="50%"
-                      innerRadius={48}
-                      outerRadius={72}
-                      dataKey="value"
-                      strokeWidth={2}
-                    >
-                      {severityData.map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={entry.color} stroke="white" />
-                      ))}
-                    </Pie>
-                    <Tooltip
-                      formatter={(value: number, _: string, props: { payload?: { label?: string } }) =>
-                        [value, props.payload?.label ?? '']
-                      }
-                    />
-                  </PieChart>
-                </ResponsiveContainer>
-              </div>
-              <div className="flex-1 space-y-2">
-                {severityData.map((entry) => {
-                  const total = severityData.reduce((s, e) => s + e.value, 0)
-                  const pct = total > 0 ? Math.round((entry.value / total) * 100) : 0
-                  const meta = SEVERITY_META[entry.name]
-                  return (
-                    <div key={entry.name} className="flex items-center gap-2">
-                      <span
-                        className="w-2.5 h-2.5 rounded-full shrink-0"
-                        style={{ backgroundColor: entry.color }}
-                      />
-                      <span className={`text-xs font-medium px-1.5 py-0.5 rounded ${meta?.bg ?? ''} ${meta?.text ?? ''}`}>
-                        {meta?.label ?? entry.name}
-                      </span>
-                      <div className="flex-1 h-1.5 bg-gray-100 rounded-full overflow-hidden">
-                        <div
-                          className="h-full rounded-full"
-                          style={{ width: `${pct}%`, backgroundColor: entry.color }}
-                        />
-                      </div>
-                      <span className="text-xs text-gray-500 w-8 text-right">{pct}%</span>
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
-          )}
+      {/* Volume trend */}
+      <Panel
+        title="Report volume"
+        subtitle="Last 7 days"
+        empty={trendData.length === 0 ? 'No reports in this period' : undefined}
+      >
+        <div className="h-48">
+          <ResponsiveContainer width="100%" height="100%">
+            <AreaChart data={trendData} margin={{ top: 4, right: 8, left: -20, bottom: 0 }}>
+              <defs>
+                <linearGradient id="volumeFill" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#6366f1" stopOpacity={0.35} />
+                  <stop offset="100%" stopColor="#6366f1" stopOpacity={0} />
+                </linearGradient>
+              </defs>
+              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+              <XAxis dataKey="label" tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
+              <YAxis tick={{ fontSize: 11 }} tickLine={false} axisLine={false} allowDecimals={false} />
+              <Tooltip
+                contentStyle={{
+                  borderRadius: 8,
+                  border: '1px solid #e5e7eb',
+                  fontSize: 12,
+                }}
+              />
+              <Area
+                type="monotone"
+                dataKey="value"
+                stroke="#6366f1"
+                strokeWidth={2}
+                fill="url(#volumeFill)"
+              />
+            </AreaChart>
+          </ResponsiveContainer>
         </div>
+      </Panel>
 
-        {/* Category Distribution */}
-        <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-6">
-          <h3 className="text-base font-semibold text-gray-900 mb-4">Reports by Category</h3>
-          {categoryData.length === 0 ? (
-            <EmptyChart label="No category data yet" />
-          ) : (
-            <div className="h-56">
+      {/* Distributions */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <Panel
+          title="Severity distribution"
+          empty={hasTriageData ? undefined : 'No triaged reports yet'}
+        >
+          <div className="flex flex-col items-center gap-6 sm:flex-row">
+            <div className="h-44 w-44 shrink-0">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={categoryData} layout="vertical" margin={{ left: 0, right: 16 }}>
-                  <CartesianGrid strokeDasharray="3 3" horizontal={false} />
-                  <XAxis type="number" tick={{ fontSize: 11 }} />
-                  <YAxis
-                    dataKey="name"
-                    type="category"
-                    width={110}
-                    tick={{ fontSize: 11 }}
-                    tickFormatter={(v: string) =>
-                      v.length > 14 ? v.slice(0, 13) + '…' : v
-                    }
+                <PieChart>
+                  <Pie
+                    data={severityData}
+                    cx="50%"
+                    cy="50%"
+                    innerRadius={48}
+                    outerRadius={72}
+                    dataKey="value"
+                    strokeWidth={2}
+                  >
+                    {severityData.map((entry) => (
+                      <Cell key={entry.name} fill={entry.color} stroke="white" />
+                    ))}
+                  </Pie>
+                  <Tooltip
+                    formatter={(value: number, _name, item) => [
+                      value,
+                      (item?.payload as { label?: string })?.label ?? '',
+                    ]}
+                    contentStyle={{
+                      borderRadius: 8,
+                      border: '1px solid #e5e7eb',
+                      fontSize: 12,
+                    }}
                   />
-                  <Tooltip cursor={{ fill: 'rgba(59,130,246,0.05)' }} />
-                  <Bar dataKey="value" fill="#3b82f6" radius={[0, 4, 4, 0]} />
-                </BarChart>
+                </PieChart>
               </ResponsiveContainer>
             </div>
-          )}
-        </div>
+            <ul className="w-full flex-1 space-y-2">
+              {severityData.map((entry) => {
+                const total = severityData.reduce((sum, e) => sum + e.value, 0)
+                const percent = total > 0 ? Math.round((entry.value / total) * 100) : 0
+                return (
+                  <li key={entry.name} className="flex items-center gap-2">
+                    <span
+                      className="h-2.5 w-2.5 shrink-0 rounded-full"
+                      style={{ backgroundColor: entry.color }}
+                    />
+                    <span
+                      className={`shrink-0 rounded px-1.5 py-0.5 text-xs font-medium ${
+                        SEVERITY_META[entry.name]?.badge ?? 'bg-gray-100 text-gray-600'
+                      }`}
+                    >
+                      {entry.label}
+                    </span>
+                    <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-gray-100">
+                      <motion.div
+                        initial={{ width: 0 }}
+                        animate={{ width: `${percent}%` }}
+                        transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
+                        className="h-full rounded-full"
+                        style={{ backgroundColor: entry.color }}
+                      />
+                    </div>
+                    <span className="w-8 shrink-0 text-right text-xs text-gray-500">
+                      {percent}%
+                    </span>
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
+        </Panel>
+
+        <Panel
+          title="Reports by category"
+          empty={categoryData.length === 0 ? 'No category data yet' : undefined}
+        >
+          <div className="h-56">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={categoryData} layout="vertical" margin={{ left: 0, right: 16 }}>
+                <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#f1f5f9" />
+                <XAxis type="number" tick={{ fontSize: 11 }} allowDecimals={false} />
+                <YAxis
+                  dataKey="name"
+                  type="category"
+                  width={110}
+                  tick={{ fontSize: 11 }}
+                  tickFormatter={(value: string) =>
+                    value.length > 14 ? `${value.slice(0, 13)}…` : value
+                  }
+                />
+                <Tooltip
+                  cursor={{ fill: 'rgba(99,102,241,0.05)' }}
+                  contentStyle={{
+                    borderRadius: 8,
+                    border: '1px solid #e5e7eb',
+                    fontSize: 12,
+                  }}
+                />
+                <Bar dataKey="value" radius={[0, 4, 4, 0]}>
+                  {categoryData.map((entry) => (
+                    <Cell key={entry.name} fill={entry.color} />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </Panel>
       </div>
 
-      {/* Bottom Row */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Model Usage */}
-        <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-6">
-          <h3 className="text-base font-semibold text-gray-900 mb-4">Model Usage</h3>
-          <div className="space-y-3">
+      {/* Quality + usage */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <Panel title="Decision quality">
+          <dl className="space-y-3">
+            <QualityRow
+              label="Avg classification confidence"
+              value={formatPercent(stats.avg_confidence)}
+              ratio={stats.avg_confidence}
+            />
+            <QualityRow
+              label="Avg policy grounding"
+              value={
+                stats.avg_grounding_score > 0
+                  ? stats.avg_grounding_score.toFixed(3)
+                  : 'ungrounded'
+              }
+              ratio={stats.avg_grounding_score}
+            />
+            <QualityRow
+              label="Auto-actionable"
+              value={formatPercent(stats.auto_actionable_rate)}
+              ratio={stats.auto_actionable_rate}
+            />
+          </dl>
+        </Panel>
+
+        <Panel title="Model usage" empty={
+          Object.keys(stats.model_usage).length === 0 ? 'No triage runs yet' : undefined
+        }>
+          <ul className="space-y-2">
             {Object.entries(stats.model_usage).map(([model, count]) => (
-              <div key={model} className="flex items-center justify-between py-1 border-b border-gray-50 last:border-0">
-                <span className="text-sm text-gray-600 capitalize">{model.replace(/_/g, ' ')}</span>
-                <span className="text-sm font-semibold text-gray-900 tabular-nums">
+              <li
+                key={model}
+                className="flex items-center justify-between border-b border-gray-50 py-1.5 last:border-0"
+              >
+                <span className="truncate font-mono text-xs text-gray-600" title={model}>
+                  {model}
+                </span>
+                <span className="ml-2 shrink-0 text-sm font-semibold tabular-nums text-gray-900">
                   {count.toLocaleString()}
                 </span>
-              </div>
+              </li>
             ))}
-          </div>
-        </div>
-
-        {/* Top Reported Users */}
-        <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-6 lg:col-span-2">
-          <h3 className="text-base font-semibold text-gray-900 mb-4">Top Reported Users</h3>
-          {stats.top_reported_users.length === 0 ? (
-            <p className="text-sm text-gray-400 py-4 text-center">No data yet</p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="min-w-full">
-                <thead>
-                  <tr className="border-b border-gray-100">
-                    <th className="pb-2 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">
-                      User ID
-                    </th>
-                    <th className="pb-2 text-right text-xs font-semibold text-gray-500 uppercase tracking-wide">
-                      Reports
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-50">
-                  {stats.top_reported_users.map((user, i) => (
-                    <tr key={user.user_id} className="hover:bg-gray-50 transition-colors">
-                      <td className="py-2.5 text-sm text-gray-900 font-mono flex items-center gap-2">
-                        <span className="w-5 h-5 rounded-full bg-gray-100 text-gray-500 text-xs flex items-center justify-center font-semibold">
-                          {i + 1}
-                        </span>
-                        {user.user_id}
-                      </td>
-                      <td className="py-2.5 text-sm font-semibold text-gray-900 text-right tabular-nums">
-                        {user.report_count}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+          </ul>
+          {stats.total_tokens_used > 0 && (
+            <p className="mt-3 border-t border-gray-100 pt-3 text-xs text-gray-400">
+              {stats.total_tokens_used.toLocaleString()} tokens consumed in total
+            </p>
           )}
+        </Panel>
+
+        <Panel
+          title="Most reported accounts"
+          empty={stats.top_reported_users.length === 0 ? 'No data yet' : undefined}
+        >
+          <ol className="space-y-1">
+            {stats.top_reported_users.map((user, index) => (
+              <li
+                key={user.user_id}
+                className="flex items-center gap-2.5 border-b border-gray-50 py-2 last:border-0"
+              >
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-gray-100 text-xs font-semibold text-gray-500">
+                  {index + 1}
+                </span>
+                <Link
+                  to={`/app/reports?search=${encodeURIComponent(user.user_id)}`}
+                  className="truncate font-mono text-sm text-gray-700 transition-colors hover:text-primary-600"
+                >
+                  {user.user_id}
+                </Link>
+                <span className="ml-auto shrink-0 text-sm font-semibold tabular-nums text-gray-900">
+                  {user.report_count}
+                </span>
+              </li>
+            ))}
+          </ol>
+        </Panel>
+      </div>
+    </motion.div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Presentational helpers
+// ---------------------------------------------------------------------------
+function Panel({
+  title,
+  subtitle,
+  empty,
+  children,
+}: {
+  title: string
+  subtitle?: string
+  empty?: string
+  children: React.ReactNode
+}) {
+  return (
+    <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
+      <div className="mb-4">
+        <h3 className="text-base font-semibold text-gray-900">{title}</h3>
+        {subtitle && <p className="mt-0.5 text-xs text-gray-400">{subtitle}</p>}
+      </div>
+      {empty ? (
+        <div className="flex h-40 items-center justify-center text-sm text-gray-400">
+          {empty}
         </div>
+      ) : (
+        children
+      )}
+    </section>
+  )
+}
+
+function QualityRow({
+  label,
+  value,
+  ratio,
+}: {
+  label: string
+  value: string
+  ratio: number
+}) {
+  const tone = ratio >= 0.85 ? 'bg-emerald-500' : ratio >= 0.5 ? 'bg-amber-500' : 'bg-gray-300'
+  return (
+    <div>
+      <div className="mb-1 flex items-baseline justify-between">
+        <dt className="text-xs text-gray-500">{label}</dt>
+        <dd className="text-sm font-semibold tabular-nums text-gray-900">{value}</dd>
+      </div>
+      <div className="h-1.5 overflow-hidden rounded-full bg-gray-100">
+        <motion.div
+          initial={{ width: 0 }}
+          animate={{ width: `${Math.min(100, Math.max(0, ratio * 100))}%` }}
+          transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
+          className={`h-full rounded-full ${tone}`}
+        />
       </div>
     </div>
   )
 }
 
-function EmptyChart({ label }: { label: string }) {
-  return (
-    <div className="h-56 flex items-center justify-center text-gray-400 text-sm">{label}</div>
-  )
-}
-
-interface StatCardProps {
+function StatCard({
+  title,
+  value,
+  icon: Icon,
+  badge,
+  subtitle,
+  tone = 'blue',
+  href,
+}: {
   title: string
   value: string
   icon: React.ElementType
   badge?: string
   subtitle?: string
-  badgeColor?: 'blue' | 'green' | 'orange' | 'red' | 'gray'
-}
-
-function StatCard({ title, value, icon: Icon, badge, subtitle, badgeColor = 'blue' }: StatCardProps) {
-  const iconBg: Record<string, string> = {
-    blue: 'bg-blue-50 text-blue-600',
-    green: 'bg-green-50 text-green-600',
-    orange: 'bg-orange-50 text-orange-600',
-    red: 'bg-red-50 text-red-600',
-    gray: 'bg-gray-100 text-gray-500',
-  }
-  const badgeCls: Record<string, string> = {
+  tone?: 'blue' | 'green' | 'orange' | 'gray'
+  href?: string
+}) {
+  const tones: Record<string, string> = {
     blue: 'bg-blue-50 text-blue-600',
     green: 'bg-emerald-50 text-emerald-600',
     orange: 'bg-orange-50 text-orange-600',
-    red: 'bg-red-50 text-red-600',
     gray: 'bg-gray-100 text-gray-500',
   }
 
-  return (
-    <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-5 flex items-center gap-4">
-      <div className={`p-3 rounded-xl ${iconBg[badgeColor]} shrink-0`}>
-        <Icon className="w-6 h-6" />
+  const body = (
+    <div className="flex items-center gap-4 rounded-xl border border-gray-200 bg-white p-5 shadow-sm transition-shadow hover:shadow-md">
+      <div className={`shrink-0 rounded-xl p-3 ${tones[tone]}`}>
+        <Icon className="h-6 w-6" />
       </div>
       <div className="min-w-0">
-        <p className="text-xs font-medium text-gray-500 uppercase tracking-wide truncate">{title}</p>
-        <p className="text-2xl font-bold text-gray-900 mt-0.5 leading-none">{value}</p>
-        {badge && (
-          <span className={`mt-1.5 inline-block text-xs font-medium px-2 py-0.5 rounded-full ${badgeCls[badgeColor]}`}>
+        <p className="truncate text-xs font-medium uppercase tracking-wide text-gray-500">
+          {title}
+        </p>
+        <p className="mt-0.5 text-2xl font-bold leading-none text-gray-900">{value}</p>
+        {badge ? (
+          <span
+            className={`mt-1.5 inline-block rounded-full px-2 py-0.5 text-xs font-medium ${tones[tone]}`}
+          >
             {badge}
           </span>
+        ) : (
+          subtitle && <p className="mt-1 text-xs text-gray-400">{subtitle}</p>
         )}
-        {subtitle && !badge && (
-          <p className="text-xs text-gray-400 mt-1">{subtitle}</p>
-        )}
+      </div>
+    </div>
+  )
+
+  return href ? (
+    <Link to={href} className="block">
+      {body}
+    </Link>
+  ) : (
+    body
+  )
+}
+
+function DashboardSkeleton() {
+  return (
+    <div className="animate-pulse space-y-6">
+      <div className="h-8 w-48 rounded bg-gray-200" />
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <div key={i} className="h-28 rounded-xl bg-gray-200" />
+        ))}
+      </div>
+      <div className="h-56 rounded-xl bg-gray-200" />
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <div className="h-72 rounded-xl bg-gray-200" />
+        <div className="h-72 rounded-xl bg-gray-200" />
       </div>
     </div>
   )

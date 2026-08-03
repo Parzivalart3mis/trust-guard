@@ -1,139 +1,221 @@
-import { Link, useLocation } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
+import { AnimatePresence, motion } from 'framer-motion'
 import {
-  HomeIcon,
-  DocumentTextIcon,
-  ClipboardDocumentListIcon,
+  ArrowTopRightOnSquareIcon,
+  Bars3Icon,
   ChartBarIcon,
+  ClipboardDocumentListIcon,
+  DocumentTextIcon,
+  HomeIcon,
+  PlusCircleIcon,
   ShieldCheckIcon,
-  BellIcon,
+  XMarkIcon,
 } from '@heroicons/react/24/outline'
 
-interface LayoutProps {
-  children: React.ReactNode
-}
+import { getSystemInfo, type SystemInfo } from '../api/client'
 
-const navigation = [
-  { name: 'Dashboard', href: '/', icon: HomeIcon },
-  { name: 'Reports', href: '/reports', icon: ClipboardDocumentListIcon },
-  { name: 'Policies', href: '/policies', icon: DocumentTextIcon },
-  { name: 'Metrics', href: '/metrics', icon: ChartBarIcon },
+const NAVIGATION = [
+  { name: 'Dashboard', href: '/app', icon: HomeIcon, end: true },
+  { name: 'Submit report', href: '/app/submit', icon: PlusCircleIcon, end: false },
+  { name: 'Reports', href: '/app/reports', icon: ClipboardDocumentListIcon, end: false },
+  { name: 'Policies', href: '/app/policies', icon: DocumentTextIcon, end: false },
+  { name: 'Metrics', href: '/app/metrics', icon: ChartBarIcon, end: false },
 ]
 
-export default function Layout({ children }: LayoutProps) {
+const BREADCRUMB_LABELS: Record<string, string> = {
+  submit: 'Submit report',
+  reports: 'Reports',
+  policies: 'Policies',
+  metrics: 'Metrics',
+}
+
+export default function Layout() {
   const location = useLocation()
+  const [mobileOpen, setMobileOpen] = useState(false)
+  const [system, setSystem] = useState<SystemInfo | null>(null)
+
+  // Close the drawer whenever navigation happens.
+  useEffect(() => setMobileOpen(false), [location.pathname])
+
+  useEffect(() => {
+    getSystemInfo()
+      .then(setSystem)
+      .catch(() => setSystem(null))
+  }, [])
 
   return (
-    <div className="min-h-screen bg-gray-50 flex">
+    <div className="min-h-screen bg-gray-50">
+      <AnimatePresence>
+        {mobileOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setMobileOpen(false)}
+            className="fixed inset-0 z-40 bg-gray-900/40 backdrop-blur-sm lg:hidden"
+          />
+        )}
+      </AnimatePresence>
+
       {/* Sidebar */}
-      <div className="fixed inset-y-0 left-0 z-50 w-64 bg-white border-r border-gray-200 flex flex-col">
-        {/* Logo */}
-        <div className="flex items-center h-16 px-6 border-b border-gray-200 shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="w-8 h-8 bg-primary-600 rounded-lg flex items-center justify-center shadow-sm">
-              <ShieldCheckIcon className="w-5 h-5 text-white" />
-            </div>
-            <div>
-              <span className="font-bold text-gray-900 leading-none">TrustGuard</span>
-              <span className="block text-[10px] text-gray-400 font-medium tracking-wide uppercase leading-none mt-0.5">
+      <aside
+        className={`fixed inset-y-0 left-0 z-50 flex w-64 flex-col border-r border-gray-200 bg-white transition-transform duration-300 lg:translate-x-0 ${
+          mobileOpen ? 'translate-x-0' : '-translate-x-full'
+        }`}
+      >
+        <div className="flex h-16 shrink-0 items-center justify-between border-b border-gray-200 px-5">
+          <Link to="/" className="flex items-center gap-2.5">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 to-violet-600 shadow-sm">
+              <ShieldCheckIcon className="h-5 w-5 text-white" />
+            </span>
+            <span>
+              <span className="block text-sm font-bold leading-none text-gray-900">
+                TrustGuard
+              </span>
+              <span className="mt-0.5 block text-[10px] font-medium uppercase leading-none tracking-wide text-gray-400">
                 Trust &amp; Safety
               </span>
-            </div>
-          </div>
+            </span>
+          </Link>
+          <button
+            type="button"
+            onClick={() => setMobileOpen(false)}
+            aria-label="Close navigation"
+            className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 lg:hidden"
+          >
+            <XMarkIcon className="h-5 w-5" />
+          </button>
         </div>
 
-        {/* Navigation */}
-        <nav className="flex-1 px-3 py-4 space-y-0.5 overflow-y-auto">
-          <p className="px-3 py-2 text-[10px] font-semibold text-gray-400 uppercase tracking-widest">
-            Main Menu
+        <nav className="flex-1 space-y-0.5 overflow-y-auto px-3 py-4">
+          <p className="px-3 py-2 text-[10px] font-semibold uppercase tracking-widest text-gray-400">
+            Main menu
           </p>
-          {navigation.map((item) => {
-            const isActive =
-              location.pathname === item.href ||
-              (item.href !== '/' && location.pathname.startsWith(item.href))
-            return (
-              <Link
-                key={item.name}
-                to={item.href}
-                className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-150 ${
+          {NAVIGATION.map((item) => (
+            <NavLink
+              key={item.href}
+              to={item.href}
+              end={item.end}
+              className={({ isActive }) =>
+                `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all duration-150 ${
                   isActive
                     ? 'bg-primary-50 text-primary-700 shadow-sm ring-1 ring-primary-100'
                     : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900'
-                }`}
-              >
-                <item.icon
-                  className={`w-5 h-5 shrink-0 ${isActive ? 'text-primary-600' : 'text-gray-400'}`}
-                />
-                {item.name}
-                {isActive && (
-                  <span className="ml-auto w-1.5 h-1.5 rounded-full bg-primary-600" />
-                )}
-              </Link>
-            )
-          })}
+                }`
+              }
+            >
+              {({ isActive }) => (
+                <>
+                  <item.icon
+                    className={`h-5 w-5 shrink-0 ${
+                      isActive ? 'text-primary-600' : 'text-gray-400'
+                    }`}
+                  />
+                  {item.name}
+                  {isActive && (
+                    <motion.span
+                      layoutId="nav-active-dot"
+                      className="ml-auto h-1.5 w-1.5 rounded-full bg-primary-600"
+                    />
+                  )}
+                </>
+              )}
+            </NavLink>
+          ))}
         </nav>
 
-        {/* Footer */}
-        <div className="p-4 border-t border-gray-100 shrink-0">
-          <div className="flex items-center gap-2 px-2">
-            <div className="w-7 h-7 rounded-full bg-gray-200 flex items-center justify-center text-xs font-semibold text-gray-600">
-              A
+        <div className="shrink-0 border-t border-gray-100 p-4">
+          {system && (
+            <div className="mb-3 rounded-lg bg-gray-50 px-3 py-2.5">
+              <div className="flex items-center gap-1.5">
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    system.llm_configured ? 'bg-emerald-500' : 'bg-amber-500'
+                  }`}
+                />
+                <span className="text-[11px] font-medium text-gray-600">
+                  {system.llm_configured ? 'Gemini connected' : 'API key missing'}
+                </span>
+              </div>
+              <p
+                className="mt-1 truncate text-[10px] text-gray-400"
+                title={system.primary_model}
+              >
+                {system.primary_model}
+              </p>
             </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-xs font-medium text-gray-700 truncate">Admin User</p>
-              <p className="text-[10px] text-gray-400 truncate">v{import.meta.env.VITE_VERSION ?? '1.0.0'}</p>
-            </div>
-          </div>
+          )}
+          <Link
+            to="/"
+            className="flex items-center gap-2 px-2 text-[11px] text-gray-400 transition-colors hover:text-gray-600"
+          >
+            <ArrowTopRightOnSquareIcon className="h-3.5 w-3.5" />
+            Back to site
+            <span className="ml-auto">v{system?.pipeline_version ?? '2.0.0'}</span>
+          </Link>
         </div>
-      </div>
+      </aside>
 
-      {/* Main area */}
-      <div className="flex-1 pl-64 flex flex-col min-h-screen">
-        {/* Top bar */}
-        <header className="sticky top-0 z-40 h-14 bg-white border-b border-gray-200 flex items-center px-8 shrink-0">
-          <div className="flex-1">
-            <Breadcrumb pathname={location.pathname} />
-          </div>
-          <div className="flex items-center gap-2">
-            <button className="relative p-2 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors">
-              <BellIcon className="w-5 h-5" />
-              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-red-500 ring-2 ring-white" />
-            </button>
-          </div>
+      {/* Main */}
+      <div className="flex min-h-screen flex-col lg:pl-64">
+        <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center border-b border-gray-200 bg-white/95 px-4 backdrop-blur sm:px-8">
+          <button
+            type="button"
+            onClick={() => setMobileOpen(true)}
+            aria-label="Open navigation"
+            className="-ml-1 mr-3 rounded-lg p-2 text-gray-500 hover:bg-gray-100 lg:hidden"
+          >
+            <Bars3Icon className="h-5 w-5" />
+          </button>
+          <Breadcrumb pathname={location.pathname} />
+          <Link
+            to="/app/submit"
+            className="ml-auto inline-flex items-center gap-1.5 rounded-lg bg-primary-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-primary-700"
+          >
+            <PlusCircleIcon className="h-4 w-4" />
+            <span className="hidden sm:inline">New report</span>
+          </Link>
         </header>
 
-        {/* Page content */}
-        <main className="flex-1 p-8">{children}</main>
+        <main className="flex-1 p-4 sm:p-6 lg:p-8">
+          <Outlet />
+        </main>
       </div>
     </div>
   )
 }
 
 function Breadcrumb({ pathname }: { pathname: string }) {
-  const segments = pathname.split('/').filter(Boolean)
-  if (segments.length === 0) return <span className="text-sm font-medium text-gray-700">Dashboard</span>
+  // "/app/reports/abc" -> ["reports", "abc"]
+  const segments = pathname.split('/').filter(Boolean).slice(1)
 
-  const labelMap: Record<string, string> = {
-    reports: 'Reports',
-    policies: 'Policies',
-    metrics: 'Metrics',
+  if (segments.length === 0) {
+    return <span className="text-sm font-medium text-gray-700">Dashboard</span>
   }
 
   return (
-    <nav className="flex items-center gap-1.5 text-sm">
-      <Link to="/" className="text-gray-400 hover:text-gray-600 transition-colors">
-        Home
+    <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 overflow-hidden text-sm">
+      <Link to="/app" className="shrink-0 text-gray-400 transition-colors hover:text-gray-600">
+        Dashboard
       </Link>
-      {segments.map((seg, i) => {
-        const isLast = i === segments.length - 1
-        const label = labelMap[seg] ?? (seg.length > 12 ? `${seg.slice(0, 8)}…` : seg)
-        const href = '/' + segments.slice(0, i + 1).join('/')
+      {segments.map((segment, index) => {
+        const isLast = index === segments.length - 1
+        const label =
+          BREADCRUMB_LABELS[segment] ??
+          (segment.length > 12 ? `${segment.slice(0, 8)}…` : segment)
+        const href = `/app/${segments.slice(0, index + 1).join('/')}`
+
         return (
-          <span key={seg} className="flex items-center gap-1.5">
+          <span key={href} className="flex min-w-0 items-center gap-1.5">
             <span className="text-gray-300">/</span>
             {isLast ? (
-              <span className="font-medium text-gray-700">{label}</span>
+              <span className="truncate font-medium text-gray-700">{label}</span>
             ) : (
-              <Link to={href} className="text-gray-400 hover:text-gray-600 transition-colors">
+              <Link
+                to={href}
+                className="shrink-0 text-gray-400 transition-colors hover:text-gray-600"
+              >
                 {label}
               </Link>
             )}

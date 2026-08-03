@@ -1,38 +1,41 @@
 """Schemas for audit logs."""
 
 from datetime import datetime
-from typing import Optional, List, Any
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.schemas.fields import UTCDateTime
 
 
 class AuditLogRead(BaseModel):
-    """Schema for reading an audit log entry."""
+    """A single audit trail entry."""
+
     id: UUID
-    report_id: Optional[UUID] = None
+    report_id: UUID | None = None
     event_type: str
     actor: str
-    details: dict
-    created_at: datetime
-    
-    class Config:
-        from_attributes = True
+    details: dict = Field(default_factory=dict)
+    created_at: UTCDateTime
+
+    model_config = ConfigDict(from_attributes=True)
 
 
 class AuditTimeline(BaseModel):
-    """Timeline of audit events for a report."""
+    """Chronological audit events for one report."""
+
     report_id: UUID
-    events: List[AuditLogRead]
+    events: list[AuditLogRead] = Field(default_factory=list)
     total_events: int
 
 
 class AuditFilter(BaseModel):
     """Filter parameters for audit queries."""
-    report_id: Optional[UUID] = None
-    event_type: Optional[str] = None
-    actor: Optional[str] = None
-    start_date: Optional[datetime] = None
-    end_date: Optional[datetime] = None
-    page: int = 1
-    per_page: int = 20
+
+    report_id: UUID | None = None
+    event_type: str | None = None
+    actor: str | None = None
+    start_date: datetime | None = None
+    end_date: datetime | None = None
+    page: int = Field(1, ge=1)
+    per_page: int = Field(50, ge=1, le=200)

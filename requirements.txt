@@ -1,3 +1,6 @@
+# Runtime dependencies for the FastAPI backend.
+# Also installed by Vercel for the Python serverless function (api/index.py).
+
 # FastAPI & Web
 fastapi>=0.111.0
 uvicorn[standard]>=0.30.0
@@ -9,13 +12,11 @@ asyncpg>=0.29.0
 alembic>=1.13.0
 pgvector>=0.2.5
 
-# LLM
-langchain-anthropic>=0.1.0
+# LLM & embeddings — Google AI (Gemini)
+langchain-core>=0.3.0
+langchain-google-genai>=2.1.0
 
-# Embeddings
-voyageai>=0.2.0
-
-# Configuration & Validation
+# Configuration & validation
 pydantic>=2.7.0
 pydantic-settings>=2.2.0
 

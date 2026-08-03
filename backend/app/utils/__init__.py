@@ -5,12 +5,14 @@ from app.utils.exceptions import (
     EmbeddingError,
     GuardrailError,
     InvalidOutputError,
+    LLMError,
     PolicyNotFoundError,
     PromptInjectionDetected,
     RAGError,
+    ReportNotFoundError,
     TriageError,
 )
-from app.utils.logging import configure_logging, get_logger
+from app.utils.logging import bind_request_id, configure_logging, get_logger
 from app.utils.metrics import (
     APP_INFO,
     AUTO_ACTIONS,
@@ -29,18 +31,6 @@ from app.utils.metrics import (
 )
 
 __all__ = [
-    # Exceptions
-    "DatabaseError",
-    "EmbeddingError",
-    "GuardrailError",
-    "InvalidOutputError",
-    "PolicyNotFoundError",
-    "PromptInjectionDetected",
-    "RAGError",
-    "TriageError",
-    # Logging
-    "configure_logging",
-    "get_logger",
     # Metrics
     "APP_INFO",
     "AUTO_ACTIONS",
@@ -56,4 +46,19 @@ __all__ = [
     "TRIAGE_LATENCY",
     "TRIAGE_REQUESTS",
     "TRIAGE_TOKENS",
+    # Exceptions
+    "DatabaseError",
+    "EmbeddingError",
+    "GuardrailError",
+    "InvalidOutputError",
+    "LLMError",
+    "PolicyNotFoundError",
+    "PromptInjectionDetected",
+    "RAGError",
+    "ReportNotFoundError",
+    "TriageError",
+    # Logging
+    "bind_request_id",
+    "configure_logging",
+    "get_logger",
 ]

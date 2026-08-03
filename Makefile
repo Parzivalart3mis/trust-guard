@@ -1,62 +1,71 @@
-.PHONY: help up down build test test-unit test-integration lint seed demo eval migrate
+.PHONY: help install up down build logs test test-unit test-integration coverage lint format migrate seed seed-policies seed-reports demo dev-api dev-web reset-db
+
+PY := backend/.venv/bin/python
 
 help: ## Show this help
-	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-20s\033[0m %s\n", $$1, $$2}'
+	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-18s\033[0m %s\n", $$1, $$2}'
 
-up: ## Start all services (docker-compose up -d)
-	docker-compose up -d
+install: ## Create the venv and install backend + frontend dependencies
+	python3 -m venv backend/.venv
+	$(PY) -m pip install --upgrade pip
+	$(PY) -m pip install -r backend/requirements-dev.txt
+	cd frontend && npm install
+
+up: ## Start Postgres, the API and the dashboard (docker compose)
+	docker compose up -d
 
 down: ## Stop all services
-	docker-compose down
+	docker compose down
 
-build: ## Build all Docker images
-	docker-compose build
+build: ## Rebuild the Docker images
+	docker compose build
 
-test: ## Run all tests with coverage
-	cd backend && python -m pytest --cov=app --cov-report=term-missing --cov-report=html
+logs: ## Tail the backend logs
+	docker compose logs -f backend
+
+dev-api: ## Run the API locally with reload
+	cd backend && .venv/bin/uvicorn app.main:app --reload --port 8000
+
+dev-web: ## Run the dashboard dev server
+	cd frontend && npm run dev
+
+test: ## Run the whole test suite
+	$(PY) -m pytest backend/tests
 
 test-unit: ## Run unit tests only
-	cd backend && python -m pytest tests/unit -v
+	$(PY) -m pytest backend/tests/unit
 
 test-integration: ## Run integration tests only
-	cd backend && python -m pytest tests/integration -v
+	$(PY) -m pytest backend/tests/integration
 
-lint: ## Run ruff + mypy on backend
-	cd backend && ruff check . && ruff format . && mypy app
+coverage: ## Run tests with a coverage report
+	$(PY) -m pytest backend/tests --cov=backend/app --cov-report=term-missing --cov-report=html
+	@echo "HTML report: htmlcov/index.html"
 
-migrate: ## Run database migrations (Alembic)
-	cd backend && alembic upgrade head
+lint: ## Lint the backend and typecheck the frontend
+	$(PY) -m ruff check backend/app backend/tests
+	cd frontend && npm run lint
 
-seed: ## Seed policies + sample reports
-	cd backend && python scripts/seed_policies.py && python scripts/seed_reports.py
+format: ## Auto-format and fix lint issues
+	$(PY) -m ruff format backend/app backend/tests
+	$(PY) -m ruff check --fix backend/app backend/tests
 
-seed-policies: ## Seed only policy documents (chunk + embed)
-	cd backend && python scripts/seed_policies.py
+migrate: ## Apply database migrations
+	cd backend && ../$(PY) -m alembic upgrade head
 
-seed-reports: ## Seed sample reports
-	cd backend && python scripts/seed_reports.py
+reset-db: ## Drop the database volume and re-migrate
+	docker compose down -v
+	docker compose up -d db
+	sleep 5
+	$(MAKE) migrate
 
-demo: ## Run automated demo (submit report, show triage)
-	cd backend && python scripts/demo.py
+seed: seed-policies seed-reports ## Seed policies and sample reports
 
-eval: ## Run evaluation against labeled dataset
-	cd evaluation && python run_eval.py
+seed-policies: ## Chunk, embed and index the policy documents
+	cd backend && ../$(PY) scripts/seed_policies.py
 
-coverage: ## Generate HTML coverage report
-	cd backend && python -m pytest --cov=app --cov-report=html && echo "Open backend/htmlcov/index.html"
+seed-reports: ## Create sample reports (add ARGS=--triage to triage them)
+	cd backend && ../$(PY) scripts/seed_reports.py $(ARGS)
 
-logs: ## Tail backend logs
-	docker-compose logs -f backend
-
-db-shell: ## Open psql shell to the database
-	docker-compose exec db psql -U tsagent -d trust_safety
-
-reset-db: ## Drop and recreate database
-	docker-compose down -v
-	docker-compose up -d db
-	sleep 3
-	cd backend && alembic upgrade head
-
-format: ## Auto-format code with ruff
-	cd backend && ruff format .
-	cd backend && ruff check . --fix
+demo: ## Run one report through the full pipeline and print the result
+	cd backend && ../$(PY) scripts/run_demo.py

@@ -1,10 +1,13 @@
-"""LangChain chains for agent components."""
+"""Agent chains — one focused LLM call per pipeline stage."""
 
-from app.agents.chains.action_chain import ActionChain, ActionOutput
+from app.agents.chains.action_chain import (
+    ActionChain,
+    ActionOutput,
+    PolicyCitationOutput,
+)
 from app.agents.chains.classification_chain import (
     ClassificationChain,
     ClassificationOutput,
-    TokenUsageHandler,
 )
 from app.agents.chains.severity_chain import SeverityChain, SeverityOutput
 
@@ -13,7 +16,7 @@ __all__ = [
     "ActionOutput",
     "ClassificationChain",
     "ClassificationOutput",
+    "PolicyCitationOutput",
     "SeverityChain",
     "SeverityOutput",
-    "TokenUsageHandler",
 ]

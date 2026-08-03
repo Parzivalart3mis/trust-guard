@@ -1,6 +1,6 @@
 """Prometheus metrics for monitoring."""
 
-from prometheus_client import Counter, Histogram, Info, Gauge
+from prometheus_client import Counter, Gauge, Histogram, Info
 
 # Application info
 APP_INFO = Info("trust_safety_app", "Application information")

@@ -1,17 +1,28 @@
 """Base SQLAlchemy model configuration."""
 
-from datetime import datetime
-from typing import Any
+from datetime import UTC, datetime
 from uuid import uuid4
 
 from sqlalchemy import DateTime, String
-from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+from app.models.types import uuid_column
+
+
+def utcnow() -> datetime:
+    """Timezone-aware UTC timestamp.
+
+    ``datetime.utcnow()`` returns a *naive* datetime, which SQLAlchemy then
+    writes into ``TIMESTAMP WITH TIME ZONE`` columns as if it were local time.
+    Every timestamp written by the old code was therefore off by the server's
+    UTC offset, which also skewed the "reports today" dashboard counter.
+    """
+    return datetime.now(UTC)
 
 
 class Base(DeclarativeBase):
     """Base class for all SQLAlchemy models."""
-    
+
     type_annotation_map = {
         str: String,
         datetime: DateTime(timezone=True),
@@ -19,26 +30,26 @@ class Base(DeclarativeBase):
 
 
 class TimestampMixin:
-    """Mixin to add created_at and updated_at timestamps."""
-    
+    """Mixin adding created_at / updated_at timestamps."""
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
-        default=datetime.utcnow,
+        default=utcnow,
         nullable=False,
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
-        default=datetime.utcnow,
-        onupdate=datetime.utcnow,
+        default=utcnow,
+        onupdate=utcnow,
         nullable=False,
     )
 
 
 class UUIDMixin:
-    """Mixin to add UUID primary key."""
-    
+    """Mixin adding a UUID primary key."""
+
     id: Mapped[str] = mapped_column(
-        UUID(as_uuid=False),
+        uuid_column(),
         primary_key=True,
         default=lambda: str(uuid4()),
     )

@@ -1,4 +1,4 @@
-"""Multi-agent pipeline package."""
+"""Multi-agent triage pipeline."""
 
 from app.agents.chains import (
     ActionChain,

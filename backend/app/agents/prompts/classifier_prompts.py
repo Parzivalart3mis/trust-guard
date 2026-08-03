@@ -1,7 +1,5 @@
 """Prompts for the classification agent."""
 
-from typing import Dict
-
 # Category definitions with examples and boundaries
 CATEGORY_DEFINITIONS = {
     "fraud_scam": {
@@ -87,12 +85,12 @@ def format_category_definitions() -> str:
         lines.append(f"**Definition:** {info['definition']}")
         lines.append("")
         lines.append("**Examples of violating content:**")
-        for example in info['examples']:
-            lines.append(f"- \"{example}\"")
+        for example in info["examples"]:
+            lines.append(f'- "{example}"')
         lines.append("")
         lines.append(f"**What this is NOT:** {info['NOT_this_category']}")
         lines.append("")
-    
+
     return "\n".join(lines)
 
 

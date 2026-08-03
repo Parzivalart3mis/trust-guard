@@ -6,7 +6,6 @@ suitable for serverless deployment on Vercel.
 
 import re
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
 
 from app.utils.logging import get_logger
 
@@ -16,66 +15,67 @@ logger = get_logger(__name__)
 @dataclass
 class RedactionResult:
     """Result of PII redaction."""
-    redacted_text: str
-    redaction_map: Dict[str, str]  # placeholder -> original value
-    entities_found: List[Dict]  # Entity types and counts (not values)
 
-    def get_original(self, placeholder: str) -> Optional[str]:
+    redacted_text: str
+    redaction_map: dict[str, str]  # placeholder -> original value
+    entities_found: list[dict]  # Entity types and counts (not values)
+
+    def get_original(self, placeholder: str) -> str | None:
         """Get the original value for a placeholder."""
         return self.redaction_map.get(placeholder)
 
 
 # Ordered patterns: (compiled_regex, entity_type, placeholder_template)
 # Order matters: more specific patterns before broader ones
-_PATTERNS: List[Tuple[re.Pattern, str, str]] = [
+_PATTERNS: list[tuple[re.Pattern, str, str]] = [
     # Email addresses
     (
-        re.compile(r'\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b'),
+        re.compile(r"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b"),
         "EMAIL_ADDRESS",
         "[EMAIL_REDACTED]",
     ),
     # SSN: 123-45-6789 or 123 45 6789
     (
-        re.compile(r'\b\d{3}[-\s]\d{2}[-\s]\d{4}\b'),
+        re.compile(r"\b\d{3}[-\s]\d{2}[-\s]\d{4}\b"),
         "US_SSN",
         "[SSN_REDACTED]",
     ),
     # Credit card: 16 digits with optional separators
     (
-        re.compile(r'\b(?:\d{4}[-\s]?){3}\d{4}\b'),
+        re.compile(r"\b(?:\d{4}[-\s]?){3}\d{4}\b"),
         "CREDIT_CARD",
         "[CC_REDACTED]",
     ),
     # US phone: various formats
     (
-        re.compile(r'\b(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]\d{3}[-.\s]\d{4}\b'),
+        re.compile(r"\b(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]\d{3}[-.\s]\d{4}\b"),
         "PHONE_NUMBER",
         "[PHONE_REDACTED]",
     ),
     # IPv4 address
     (
         re.compile(
-            r'\b(?:25[0-5]|2[0-4]\d|[01]?\d\d?)'
-            r'(?:\.(?:25[0-5]|2[0-4]\d|[01]?\d\d?)){3}\b'
+            r"\b(?:25[0-5]|2[0-4]\d|[01]?\d\d?)"
+            r"(?:\.(?:25[0-5]|2[0-4]\d|[01]?\d\d?)){3}\b"
         ),
         "IP_ADDRESS",
         "[IP_REDACTED]",
     ),
     # Ethereum address
     (
-        re.compile(r'\b0x[a-fA-F0-9]{40}\b'),
+        re.compile(r"\b0x[a-fA-F0-9]{40}\b"),
         "CRYPTO",
         "[CRYPTO_ADDRESS_REDACTED]",
     ),
     # Bitcoin address (legacy + bech32)
     (
-        re.compile(r'\b(?:bc1|[13])[a-zA-HJ-NP-Z0-9]{25,39}\b'),
+        re.compile(r"\b(?:bc1|[13])[a-zA-HJ-NP-Z0-9]{25,39}\b"),
         "CRYPTO",
         "[CRYPTO_ADDRESS_REDACTED]",
     ),
     # IBAN (basic pattern)
     (
-        re.compile(r'\b[A-Z]{2}\d{2}[A-Z0-9]{4}\d{7}(?:[A-Z0-9]{0,16})?\b'),
+        re.compile(r"\b[A-Z]{2}\d{2}[A-Z0-9]{4}\d{7}(?:[A-Z0-9]{0,16})?\b"),
         "IBAN_CODE",
         "[BANK_ACCOUNT_REDACTED]",
     ),
@@ -87,11 +87,8 @@ def _redact(text: str) -> RedactionResult:
     if not text:
         return RedactionResult(redacted_text="", redaction_map={}, entities_found=[])
 
-    redacted = text
-    redaction_map: Dict[str, str] = {}
-    entity_counts: Dict[str, int] = {}
-    # Track offset shift as we replace text
-    offset = 0
+    redaction_map: dict[str, str] = {}
+    entity_counts: dict[str, int] = {}
 
     # Collect all matches across all patterns first (to handle overlaps)
     matches = []
@@ -101,7 +98,7 @@ def _redact(text: str) -> RedactionResult:
 
     # Sort by start position; skip overlapping matches
     matches.sort(key=lambda x: x[0])
-    filtered: List[Tuple[int, int, str, str, str]] = []
+    filtered: list[tuple[int, int, str, str, str]] = []
     last_end = -1
     for start, end, entity_type, placeholder_template, original in matches:
         if start >= last_end:
@@ -114,9 +111,7 @@ def _redact(text: str) -> RedactionResult:
         entity_counts[entity_type] = entity_counts.get(entity_type, 0) + 1
         count = entity_counts[entity_type]
         placeholder = (
-            placeholder_template.replace("]", f"_{count}]")
-            if count > 1
-            else placeholder_template
+            placeholder_template.replace("]", f"_{count}]") if count > 1 else placeholder_template
         )
         redaction_map[placeholder] = original
         result_chars[start:end] = list(placeholder)
@@ -147,7 +142,7 @@ class PIIRedactor:
     def redact(
         self,
         text: str,
-        entities: Optional[List[str]] = None,
+        entities: list[str] | None = None,
         language: str = "en",
     ) -> RedactionResult:
         """Redact PII from text."""
@@ -156,8 +151,8 @@ class PIIRedactor:
     def redact_report(
         self,
         report_text: str,
-        content_text: Optional[str] = None,
-    ) -> Tuple[str, Optional[str], RedactionResult]:
+        content_text: str | None = None,
+    ) -> tuple[str, str | None, RedactionResult]:
         """Redact PII from a report and its associated content."""
         report_result = _redact(report_text)
 
@@ -174,7 +169,7 @@ class PIIRedactor:
 
 
 # Global instance (lazy initialization)
-_redactor: Optional[PIIRedactor] = None
+_redactor: PIIRedactor | None = None
 
 
 def get_redactor() -> PIIRedactor:

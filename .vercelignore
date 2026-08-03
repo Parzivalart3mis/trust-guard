@@ -1,0 +1,16 @@
+# Keep the serverless bundle small — none of this is needed at runtime.
+backend/tests/
+backend/.venv/
+backend/htmlcov/
+backend/alembic/
+backend/scripts/
+backend/data/
+docs/
+evaluation/
+scripts/
+frontend/node_modules/
+**/__pycache__/
+*.md
+!README.md
+docker-compose.yml
+Makefile

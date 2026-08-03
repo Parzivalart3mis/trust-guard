@@ -1,6 +1,5 @@
 """Prompts for the severity scoring agent."""
 
-
 SEVERITY_SYSTEM_PROMPT = """You are a Trust & Safety severity assessor for an online platform.
 Your role is to determine the severity and priority level of classified abuse reports.
 

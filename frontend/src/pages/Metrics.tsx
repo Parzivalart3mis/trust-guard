@@ -1,18 +1,29 @@
-import { useEffect, useState } from 'react'
-import { getDashboardStats, DashboardStats } from '../api/client'
+import { useCallback, useEffect, useState } from 'react'
+import { motion } from 'framer-motion'
 import {
-  LineChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
   Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
   XAxis,
   YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  BarChart,
-  Bar,
-  Cell,
 } from 'recharts'
 import { ExclamationTriangleIcon } from '@heroicons/react/24/outline'
+
+import {
+  apiErrorMessage,
+  getDashboardStats,
+  getSystemInfo,
+  getTrends,
+  type DashboardStats,
+  type SystemInfo,
+  type TrendData,
+} from '../api/client'
+import { ACTION_LABELS, formatDuration, formatLabel, formatPercent } from '../lib/labels'
 
 const ACTION_COLORS: Record<string, string> = {
   no_action: '#9ca3af',
@@ -27,185 +38,335 @@ const ACTION_COLORS: Record<string, string> = {
   escalate_human_review: '#d97706',
 }
 
+const METRIC_OPTIONS = [
+  { value: 'escalation_rate', label: 'Escalation rate', format: 'percent' },
+  { value: 'auto_actionable_rate', label: 'Auto-actionable rate', format: 'percent' },
+  { value: 'avg_confidence', label: 'Avg confidence', format: 'percent' },
+  { value: 'avg_latency_ms', label: 'Avg latency', format: 'duration' },
+] as const
+
+const PERIODS = ['24h', '7d', '30d', '90d'] as const
+
 export default function Metrics() {
   const [stats, setStats] = useState<DashboardStats | null>(null)
+  const [system, setSystem] = useState<SystemInfo | null>(null)
+  const [trend, setTrend] = useState<TrendData | null>(null)
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+
+  const [metric, setMetric] = useState<(typeof METRIC_OPTIONS)[number]['value']>(
+    'escalation_rate',
+  )
+  const [period, setPeriod] = useState<(typeof PERIODS)[number]>('30d')
 
   useEffect(() => {
-    getDashboardStats()
-      .then(setStats)
-      .catch((e) => console.error('Failed to fetch stats:', e))
+    Promise.all([getDashboardStats(), getSystemInfo().catch(() => null)])
+      .then(([statsData, systemData]) => {
+        setStats(statsData)
+        setSystem(systemData)
+      })
+      .catch((err) => setError(apiErrorMessage(err, 'Could not load metrics')))
       .finally(() => setLoading(false))
   }, [])
 
-  if (loading) {
+  const loadTrend = useCallback(() => {
+    getTrends(metric, period, period === '24h' ? 'hourly' : 'daily')
+      .then(setTrend)
+      .catch(() => setTrend(null))
+  }, [metric, period])
+
+  useEffect(() => loadTrend(), [loadTrend])
+
+  if (loading) return <MetricsSkeleton />
+
+  if (error || !stats) {
     return (
-      <div className="space-y-6 animate-pulse">
-        <div className="h-8 w-48 bg-gray-200 rounded" />
-        <div className="grid grid-cols-4 gap-4">
-          {[...Array(4)].map((_, i) => (
-            <div key={i} className="h-24 bg-gray-200 rounded-xl" />
-          ))}
-        </div>
-        <div className="h-72 bg-gray-200 rounded-xl" />
-        <div className="h-48 bg-gray-200 rounded-xl" />
+      <div className="flex h-96 flex-col items-center justify-center text-center">
+        <ExclamationTriangleIcon className="mb-4 h-12 w-12 text-gray-300" />
+        <p className="font-medium text-gray-600">Failed to load metrics</p>
+        <p className="mt-1 text-sm text-gray-400">{error ?? 'Is the backend running?'}</p>
       </div>
     )
   }
 
-  if (!stats) {
-    return (
-      <div className="flex flex-col items-center justify-center h-96 text-center">
-        <ExclamationTriangleIcon className="w-12 h-12 text-gray-300 mb-4" />
-        <p className="text-gray-500 font-medium">Failed to load metrics</p>
-      </div>
-    )
-  }
+  const metricConfig = METRIC_OPTIONS.find((option) => option.value === metric)!
 
-  const hourlyData = stats.reports_by_hour.map((item) => ({
-    hour: new Date(item.hour).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    count: item.count,
+  const trendData = (trend?.data ?? []).map((point) => ({
+    label: point.bucket.slice(5, 16),
+    value: metricConfig.format === 'percent' ? point.value * 100 : point.value,
+    count: point.count,
   }))
 
   const actionData = Object.entries(stats.action_distribution)
-    .filter(([, v]) => v > 0)
-    .map(([action, count]) => ({
-      name: action.replace(/_/g, ' '),
-      rawName: action,
-      count,
+    .filter(([, value]) => value > 0)
+    .map(([key, value]) => ({
+      name: ACTION_LABELS[key] ?? formatLabel(key),
+      value,
+      color: ACTION_COLORS[key] ?? '#6b7280',
     }))
-    .sort((a, b) => b.count - a.count)
+    .sort((a, b) => b.value - a.value)
+
+  const statusData = Object.entries(stats.status_distribution).filter(([, v]) => v > 0)
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
+    <motion.div
+      initial={{ opacity: 0, y: 12 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.3 }}
+      className="space-y-6"
+    >
       <div>
-        <h1 className="text-2xl font-bold text-gray-900">System Metrics</h1>
-        <p className="text-sm text-gray-500 mt-1">Performance and operational metrics</p>
+        <h1 className="text-2xl font-bold text-gray-900">Metrics</h1>
+        <p className="mt-1 text-sm text-gray-500">
+          Pipeline performance, enforcement mix and model configuration
+        </p>
       </div>
 
-      {/* KPI Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        <MetricCard
-          title="Avg Confidence"
-          value={`${(stats.avg_confidence * 100).toFixed(1)}%`}
-          subtitle="category classification"
-          quality={stats.avg_confidence >= 0.8 ? 'good' : stats.avg_confidence >= 0.6 ? 'warn' : 'bad'}
+      {/* Headline numbers */}
+      <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+        <Tile label="Avg triage latency" value={formatDuration(stats.avg_triage_time_ms)} />
+        <Tile label="Avg confidence" value={formatPercent(stats.avg_confidence)} />
+        <Tile
+          label="Avg grounding"
+          value={
+            stats.avg_grounding_score > 0 ? stats.avg_grounding_score.toFixed(3) : '—'
+          }
         />
-        <MetricCard
-          title="Auto Actionable"
-          value={`${(stats.auto_actionable_rate * 100).toFixed(1)}%`}
-          subtitle="of triaged reports"
-          quality={stats.auto_actionable_rate >= 0.7 ? 'good' : 'warn'}
-        />
-        <MetricCard
-          title="Escalation Rate"
-          value={`${(stats.escalation_rate * 100).toFixed(1)}%`}
-          subtitle="to human review"
-          quality={stats.escalation_rate <= 0.2 ? 'good' : stats.escalation_rate <= 0.4 ? 'warn' : 'bad'}
-        />
-        <MetricCard
-          title="Avg Latency"
-          value={`${(stats.avg_triage_time_ms / 1000).toFixed(1)}s`}
-          subtitle="per triage"
-          quality={stats.avg_triage_time_ms < 5000 ? 'good' : stats.avg_triage_time_ms < 15000 ? 'warn' : 'bad'}
-        />
+        <Tile label="Tokens used" value={stats.total_tokens_used.toLocaleString()} />
       </div>
 
-      {/* Hourly Volume Chart */}
-      <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-6">
-        <h3 className="text-base font-semibold text-gray-900 mb-4">
-          Report Volume — Last 24h
-        </h3>
-        {hourlyData.length === 0 ? (
-          <div className="h-56 flex items-center justify-center text-gray-400 text-sm">
-            No reports in the last 24 hours
+      {/* Trend explorer */}
+      <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
+        <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <h3 className="text-base font-semibold text-gray-900">Trend</h3>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={metric}
+              onChange={(e) => setMetric(e.target.value as typeof metric)}
+              className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm text-gray-700 focus:border-primary-400 focus:outline-none focus:ring-2 focus:ring-primary-100"
+            >
+              {METRIC_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+            <div className="flex rounded-lg border border-gray-200 p-0.5">
+              {PERIODS.map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => setPeriod(value)}
+                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                    period === value
+                      ? 'bg-primary-600 text-white'
+                      : 'text-gray-500 hover:bg-gray-50'
+                  }`}
+                >
+                  {value}
+                </button>
+              ))}
+            </div>
           </div>
+        </div>
+
+        {trendData.length === 0 ? (
+          <EmptyChart label="No triage data in this period" />
         ) : (
-          <div className="h-56">
+          <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={hourlyData} margin={{ top: 4, right: 16, bottom: 0, left: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                <XAxis dataKey="hour" tick={{ fontSize: 11 }} />
-                <YAxis allowDecimals={false} tick={{ fontSize: 11 }} width={28} />
-                <Tooltip />
+              <LineChart data={trendData} margin={{ top: 4, right: 8, left: -16, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                <XAxis dataKey="label" tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
+                <YAxis
+                  tick={{ fontSize: 11 }}
+                  tickLine={false}
+                  axisLine={false}
+                  tickFormatter={(value: number) =>
+                    metricConfig.format === 'percent'
+                      ? `${value.toFixed(0)}%`
+                      : formatDuration(value)
+                  }
+                />
+                <Tooltip
+                  contentStyle={{ borderRadius: 8, border: '1px solid #e5e7eb', fontSize: 12 }}
+                  formatter={(value: number) => [
+                    metricConfig.format === 'percent'
+                      ? `${value.toFixed(1)}%`
+                      : formatDuration(value),
+                    metricConfig.label,
+                  ]}
+                />
                 <Line
                   type="monotone"
-                  dataKey="count"
-                  stroke="#3b82f6"
+                  dataKey="value"
+                  stroke="#6366f1"
                   strokeWidth={2}
-                  dot={{ r: 3, fill: '#3b82f6' }}
+                  dot={{ r: 3, fill: '#6366f1' }}
                   activeDot={{ r: 5 }}
                 />
               </LineChart>
             </ResponsiveContainer>
           </div>
         )}
-      </div>
+      </section>
 
-      {/* Action Distribution */}
-      <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-6">
-        <h3 className="text-base font-semibold text-gray-900 mb-4">
-          Enforcement Action Distribution
+      {/* Enforcement mix */}
+      <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
+        <h3 className="mb-4 text-base font-semibold text-gray-900">
+          Recommended enforcement actions
         </h3>
         {actionData.length === 0 ? (
-          <div className="h-40 flex items-center justify-center text-gray-400 text-sm">
-            No action data yet
-          </div>
+          <EmptyChart label="No enforcement recommendations yet" />
         ) : (
-          <div className="h-52">
+          <div className="h-72">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={actionData} margin={{ top: 4, right: 16, bottom: 24, left: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                <XAxis
+              <BarChart data={actionData} layout="vertical" margin={{ left: 0, right: 16 }}>
+                <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#f1f5f9" />
+                <XAxis type="number" tick={{ fontSize: 11 }} allowDecimals={false} />
+                <YAxis
                   dataKey="name"
-                  tick={{ fontSize: 10 }}
-                  angle={-30}
-                  textAnchor="end"
-                  interval={0}
-                  height={48}
+                  type="category"
+                  width={150}
+                  tick={{ fontSize: 11 }}
+                  tickFormatter={(value: string) =>
+                    value.length > 20 ? `${value.slice(0, 19)}…` : value
+                  }
                 />
-                <YAxis allowDecimals={false} tick={{ fontSize: 11 }} width={28} />
-                <Tooltip cursor={{ fill: 'rgba(0,0,0,0.04)' }} />
-                <Bar dataKey="count" radius={[4, 4, 0, 0]}>
+                <Tooltip
+                  cursor={{ fill: 'rgba(99,102,241,0.05)' }}
+                  contentStyle={{ borderRadius: 8, border: '1px solid #e5e7eb', fontSize: 12 }}
+                />
+                <Bar dataKey="value" radius={[0, 4, 4, 0]}>
                   {actionData.map((entry) => (
-                    <Cell
-                      key={entry.rawName}
-                      fill={ACTION_COLORS[entry.rawName] ?? '#6b7280'}
-                    />
+                    <Cell key={entry.name} fill={entry.color} />
                   ))}
                 </Bar>
               </BarChart>
             </ResponsiveContainer>
           </div>
         )}
+      </section>
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        {/* Workflow status */}
+        <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
+          <h3 className="mb-4 text-base font-semibold text-gray-900">Workflow status</h3>
+          {statusData.length === 0 ? (
+            <p className="py-8 text-center text-sm text-gray-400">No reports yet</p>
+          ) : (
+            <ul className="space-y-2">
+              {statusData.map(([status, count]) => {
+                const total = statusData.reduce((sum, [, value]) => sum + value, 0)
+                const percent = total > 0 ? (count / total) * 100 : 0
+                return (
+                  <li key={status} className="flex items-center gap-3">
+                    <span className="w-28 shrink-0 text-xs text-gray-600">
+                      {formatLabel(status)}
+                    </span>
+                    <div className="h-2 flex-1 overflow-hidden rounded-full bg-gray-100">
+                      <motion.div
+                        initial={{ width: 0 }}
+                        animate={{ width: `${percent}%` }}
+                        transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
+                        className="h-full rounded-full bg-primary-500"
+                      />
+                    </div>
+                    <span className="w-10 shrink-0 text-right text-sm font-semibold tabular-nums text-gray-900">
+                      {count}
+                    </span>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+        </section>
+
+        {/* System configuration */}
+        <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
+          <h3 className="mb-4 text-base font-semibold text-gray-900">System configuration</h3>
+          {system ? (
+            <dl className="space-y-2.5 text-sm">
+              <ConfigRow label="Provider" value={system.llm_provider} />
+              <ConfigRow label="Primary model" value={system.primary_model} mono />
+              <ConfigRow label="Fallback model" value={system.fallback_model} mono />
+              <ConfigRow label="Embeddings" value={system.embedding_model} mono />
+              <ConfigRow label="Pipeline version" value={system.pipeline_version} />
+              <ConfigRow
+                label="API key"
+                value={system.llm_configured ? 'configured' : 'missing'}
+                tone={system.llm_configured ? 'ok' : 'warn'}
+              />
+              {Object.entries(system.guardrails).map(([key, value]) => (
+                <ConfigRow key={key} label={formatLabel(key)} value={String(value)} />
+              ))}
+            </dl>
+          ) : (
+            <p className="py-8 text-center text-sm text-gray-400">
+              System information unavailable
+            </p>
+          )}
+        </section>
       </div>
+    </motion.div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+function Tile({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+      <p className="text-xs font-medium uppercase tracking-wide text-gray-500">{label}</p>
+      <p className="mt-1 truncate text-xl font-bold text-gray-900" title={value}>
+        {value}
+      </p>
     </div>
   )
 }
 
-interface MetricCardProps {
-  title: string
+function ConfigRow({
+  label,
+  value,
+  mono,
+  tone,
+}: {
+  label: string
   value: string
-  subtitle?: string
-  quality?: 'good' | 'warn' | 'bad'
+  mono?: boolean
+  tone?: 'ok' | 'warn'
+}) {
+  const toneClass =
+    tone === 'ok' ? 'text-emerald-600' : tone === 'warn' ? 'text-amber-600' : 'text-gray-800'
+  return (
+    <div className="flex items-baseline justify-between gap-3 border-b border-gray-50 pb-2 last:border-0">
+      <dt className="shrink-0 text-gray-500">{label}</dt>
+      <dd
+        className={`truncate text-right ${mono ? 'font-mono text-xs' : ''} ${toneClass}`}
+        title={value}
+      >
+        {value}
+      </dd>
+    </div>
+  )
 }
 
-function MetricCard({ title, value, subtitle, quality = 'good' }: MetricCardProps) {
-  const indicator = {
-    good: 'bg-emerald-500',
-    warn: 'bg-amber-400',
-    bad: 'bg-red-500',
-  }[quality]
-
+function EmptyChart({ label }: { label: string }) {
   return (
-    <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-5">
-      <div className="flex items-center justify-between mb-1">
-        <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">{title}</p>
-        <span className={`w-2 h-2 rounded-full ${indicator}`} title={quality} />
+    <div className="flex h-56 items-center justify-center text-sm text-gray-400">{label}</div>
+  )
+}
+
+function MetricsSkeleton() {
+  return (
+    <div className="animate-pulse space-y-6">
+      <div className="h-8 w-48 rounded bg-gray-200" />
+      <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <div key={i} className="h-20 rounded-xl bg-gray-200" />
+        ))}
       </div>
-      <p className="text-2xl font-bold text-gray-900">{value}</p>
-      {subtitle && <p className="text-xs text-gray-400 mt-1">{subtitle}</p>}
+      <div className="h-80 rounded-xl bg-gray-200" />
+      <div className="h-80 rounded-xl bg-gray-200" />
     </div>
   )
 }

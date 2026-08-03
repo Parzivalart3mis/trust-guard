@@ -1,18 +1,20 @@
-"""Seed script to load policy documents into the database."""
+"""Seed policy documents: chunk, embed and index them for RAG.
+
+Idempotent — re-running replaces the chunks of an existing policy rather than
+duplicating them.
+"""
 
 import asyncio
-import os
 from pathlib import Path
 
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
-from sqlalchemy.orm import sessionmaker
+from _bootstrap import require_google_key, session_scope
+from sqlalchemy import select
 
-from app.config import settings
-from app.models.base import Base
+from app.models.enums import AbuseCategory
+from app.models.policy_document import PolicyDocument
 from app.schemas.policy import PolicyUploadRequest
 from app.services.policy_service import PolicyService
 
-# Policy files to load
 POLICY_FILES = [
     ("community_guidelines.md", "Community Guidelines", None),
     ("fraud_policy.md", "Fraud & Scam Policy", "fraud_scam"),
@@ -25,53 +27,68 @@ POLICY_FILES = [
 ]
 
 
-async def seed_policies():
-    """Load all policy documents into the database."""
-    # Create engine and session
-    engine = create_async_engine(settings.async_database_url, echo=False)
-    async_session = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
-    
-    async with async_session() as session:
+async def seed_policies() -> int:
+    """Load every policy document into the database. Returns the exit code."""
+    require_google_key()
+
+    policies_dir = Path(__file__).resolve().parent.parent / "data" / "policies"
+    failures = 0
+
+    async with session_scope() as session:
         service = PolicyService(session)
-        
-        policies_dir = Path(__file__).parent.parent / "data" / "policies"
-        
-        print("Seeding policy documents...")
-        
+        print(f"Seeding policy documents from {policies_dir}")
+
         for filename, name, category in POLICY_FILES:
             filepath = policies_dir / filename
-            
             if not filepath.exists():
-                print(f"  Warning: {filename} not found, skipping")
+                print(f"  SKIP  {name} — {filename} not found")
+                failures += 1
                 continue
-            
-            # Read policy text
-            with open(filepath, "r") as f:
-                policy_text = f.read()
-            
-            # Create upload request
-            from app.models.enums import AbuseCategory
-            
+
+            policy_text = filepath.read_text(encoding="utf-8")
             category_enum = AbuseCategory(category) if category else None
-            
-            upload_data = PolicyUploadRequest(
-                name=name,
-                category=category_enum,
-                source_text=policy_text,
-                version="1.0",
-            )
-            
+
             try:
-                policy = await service.upload_policy(upload_data)
-                print(f"  Loaded: {name} ({len(policy_text)} chars, chunked into policy chunks)")
-            except Exception as e:
-                print(f"  Error loading {name}: {e}")
-        
-        await session.commit()
-        print("Policy seeding complete!")
-    
-    await engine.dispose()
+                existing = (
+                    await session.execute(
+                        select(PolicyDocument).where(PolicyDocument.name == name)
+                    )
+                ).scalar_one_or_none()
+
+                if existing:
+                    existing.source_text = policy_text
+                    existing.category = category_enum
+                    existing.is_active = True
+                    await service.reindex_policy(existing)
+                    policy = existing
+                    verb = "REINDEX"
+                else:
+                    policy = await service.upload_policy(
+                        PolicyUploadRequest(
+                            name=name,
+                            category=category_enum,
+                            source_text=policy_text,
+                            version="1.0",
+                        )
+                    )
+                    verb = "LOADED"
+
+                counts = await service.chunk_counts([policy.id])
+                print(
+                    f"  {verb:8} {name} "
+                    f"({len(policy_text):,} chars, {counts.get(str(policy.id), 0)} chunks)"
+                )
+            except Exception as exc:  # noqa: BLE001 — report and continue
+                failures += 1
+                print(f"  FAIL    {name}: {exc}")
+
+    if failures:
+        print(f"\nCompleted with {failures} failure(s).")
+        return 1
+
+    print("\nPolicy seeding complete.")
+    return 0
 
 
 if __name__ == "__main__":
-    asyncio.run(seed_policies())
+    raise SystemExit(asyncio.run(seed_policies()))

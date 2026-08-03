@@ -1,61 +1,74 @@
-"""Seed script to load sample reports for testing."""
+"""Seed sample abuse reports from the test fixtures."""
 
+import argparse
 import asyncio
 import json
 from pathlib import Path
 
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
-from sqlalchemy.orm import sessionmaker
+from _bootstrap import session_scope
 
-from app.config import settings
 from app.models.enums import ReportSource
 from app.schemas.report import ReportCreate
 from app.services.report_service import ReportService
+from app.services.triage_service import TriageService
 
 
-async def seed_reports():
-    """Load sample reports from fixtures."""
-    engine = create_async_engine(settings.async_database_url, echo=False)
-    async_session = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
-    
-    async with async_session() as session:
-        service = ReportService(session)
-        
-        # Load sample reports
-        fixtures_dir = Path(__file__).parent.parent / "tests" / "fixtures"
-        sample_file = fixtures_dir / "sample_reports.json"
-        
-        if not sample_file.exists():
-            print(f"Sample reports file not found: {sample_file}")
-            return
-        
-        with open(sample_file, "r") as f:
-            sample_reports = json.load(f)
-        
+async def seed_reports(triage: bool = False) -> int:
+    """Create sample reports, optionally triaging each one."""
+    fixtures = (
+        Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "sample_reports.json"
+    )
+    if not fixtures.exists():
+        print(f"Sample reports file not found: {fixtures}")
+        return 1
+
+    sample_reports = json.loads(fixtures.read_text(encoding="utf-8"))
+    failures = 0
+
+    async with session_scope() as session:
+        report_service = ReportService(session)
+        triage_service = TriageService(session)
+
         print(f"Seeding {len(sample_reports)} sample reports...")
-        
-        for report_data in sample_reports:
+
+        for data in sample_reports:
             try:
-                create_data = ReportCreate(
-                    reporter_user_id=f"reporter_{report_data['id']}",
-                    reported_user_id=f"target_{report_data['id']}",
-                    reported_content_id=f"content_{report_data['id']}",
-                    reported_content_type=report_data.get("content_type", "post"),
-                    report_text=report_data["report_text"],
-                    reported_content_text=report_data.get("content_text"),
-                    report_source=ReportSource.USER,
+                report = await report_service.create_report(
+                    ReportCreate(
+                        reporter_user_id=f"reporter_{data['id']}",
+                        reported_user_id=f"target_{data['id']}",
+                        reported_content_id=f"content_{data['id']}",
+                        reported_content_type=data.get("content_type", "post"),
+                        report_text=data["report_text"],
+                        reported_content_text=data.get("content_text"),
+                        report_source=ReportSource.USER,
+                        metadata={"seed_id": data["id"], "notes": data.get("notes", "")},
+                    )
                 )
-                
-                report = await service.create_report(create_data)
-                print(f"  Created: {report_data['id']} - {report_data.get('notes', 'No notes')}")
-            except Exception as e:
-                print(f"  Error creating {report_data['id']}: {e}")
-        
-        await session.commit()
-        print("Report seeding complete!")
-    
-    await engine.dispose()
+                line = f"  CREATED {data['id']}"
+
+                if triage:
+                    result = await triage_service.triage_report(report.id)
+                    line += (
+                        f" -> {result.primary_category.value} / "
+                        f"{result.severity.value} / {result.recommended_action.value}"
+                    )
+
+                print(line)
+            except Exception as exc:  # noqa: BLE001 — report and continue
+                failures += 1
+                print(f"  FAIL    {data.get('id', '?')}: {exc}")
+
+    print(f"\nReport seeding complete ({failures} failure(s)).")
+    return 1 if failures else 0
 
 
 if __name__ == "__main__":
-    asyncio.run(seed_reports())
+    parser = argparse.ArgumentParser(description="Seed sample abuse reports")
+    parser.add_argument(
+        "--triage",
+        action="store_true",
+        help="Run the triage pipeline on each seeded report (requires GOOGLE_API_KEY)",
+    )
+    args = parser.parse_args()
+    raise SystemExit(asyncio.run(seed_reports(triage=args.triage)))

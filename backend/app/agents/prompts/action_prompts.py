@@ -1,6 +1,5 @@
 """Prompts for the action recommendation agent."""
 
-
 ACTION_SYSTEM_PROMPT = """You are a Trust & Safety action recommender for an online platform.
 Your role is to recommend an appropriate enforcement action based on the report classification, severity, and relevant policy.
 

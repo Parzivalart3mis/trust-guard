@@ -20,8 +20,10 @@ from app.models.user_report_history import UserReportHistory
 # this is the Alembic Config object
 config = context.config
 
-# Override the sqlalchemy.url with our settings (normalised to asyncpg driver)
-config.set_main_option("sqlalchemy.url", settings.async_database_url)
+# Override sqlalchemy.url with our settings (normalised to the asyncpg driver).
+# `%` is configparser's interpolation character, so any percent-encoding in the
+# password has to be escaped or alembic raises InterpolationSyntaxError.
+config.set_main_option("sqlalchemy.url", settings.async_database_url.replace("%", "%%"))
 
 # Interpret the config file for Python logging
 if config.config_file_name is not None:
@@ -54,10 +56,18 @@ def do_run_migrations(connection: Connection) -> None:
 
 async def run_async_migrations() -> None:
     """Run migrations in 'online' mode."""
+    connect_args = {}
+    if not settings.is_sqlite:
+        # Pooled endpoints (Neon's `-pooler` host, Supabase's transaction
+        # pooler) run pgbouncer, which multiplexes sessions and breaks
+        # asyncpg's prepared statements with DuplicatePreparedStatementError.
+        connect_args["statement_cache_size"] = 0
+
     connectable = async_engine_from_config(
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
+        connect_args=connect_args,
     )
 
     async with connectable.connect() as connection:

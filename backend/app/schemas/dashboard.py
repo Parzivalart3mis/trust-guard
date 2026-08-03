@@ -1,11 +1,13 @@
-"""Schemas for dashboard statistics."""
+"""Schemas for dashboard analytics."""
 
-from typing import Dict, List, Any
-from pydantic import BaseModel
+from typing import Any
+
+from pydantic import BaseModel, Field
 
 
 class CategoryDistribution(BaseModel):
-    """Distribution of reports by category."""
+    """Report counts by abuse category."""
+
     fraud_scam: int = 0
     harassment_bullying: int = 0
     hate_speech: int = 0
@@ -17,7 +19,8 @@ class CategoryDistribution(BaseModel):
 
 
 class SeverityDistribution(BaseModel):
-    """Distribution of reports by severity."""
+    """Report counts by severity level."""
+
     P0_critical: int = 0
     P1_high: int = 0
     P2_medium: int = 0
@@ -26,7 +29,8 @@ class SeverityDistribution(BaseModel):
 
 
 class ActionDistribution(BaseModel):
-    """Distribution of recommended actions."""
+    """Report counts by recommended action."""
+
     no_action: int = 0
     warn_user: int = 0
     restrict_feature: int = 0
@@ -39,48 +43,88 @@ class ActionDistribution(BaseModel):
     escalate_human_review: int = 0
 
 
-class ModelUsage(BaseModel):
-    """Usage statistics by LLM model."""
-    claude_sonnet_4: int = 0
-    claude_haiku_4_5: int = 0
+class StatusDistribution(BaseModel):
+    """Report counts by workflow status."""
+
+    submitted: int = 0
+    triaging: int = 0
+    triaged: int = 0
+    human_review: int = 0
+    action_taken: int = 0
+    dismissed: int = 0
+    appealed: int = 0
 
 
 class HourlyStat(BaseModel):
-    """Statistics for a single hour."""
+    """Report volume within a single hour."""
+
     hour: str
     count: int
 
 
+class TopReportedUser(BaseModel):
+    """A frequently reported account."""
+
+    user_id: str
+    report_count: int
+
+
 class DashboardStats(BaseModel):
-    """Main dashboard statistics."""
+    """Everything the reviewer dashboard needs in one request."""
+
     # Overview
     total_reports: int
     reports_today: int
+    pending_review: int
     avg_triage_time_ms: float
-    
+
     # Distributions
     category_distribution: CategoryDistribution
     severity_distribution: SeverityDistribution
     action_distribution: ActionDistribution
-    
-    # Rates
-    auto_actionable_rate: float  # 0.0 to 1.0
-    escalation_rate: float  # 0.0 to 1.0
-    avg_confidence: float  # 0.0 to 1.0
-    
+    status_distribution: StatusDistribution
+
+    # Rates (0.0 - 1.0)
+    auto_actionable_rate: float
+    escalation_rate: float
+    avg_confidence: float
+    avg_grounding_score: float
+
     # Time series
-    reports_by_hour: List[HourlyStat]
-    
-    # Top reported users
-    top_reported_users: List[Dict[str, Any]]
-    
-    # Model usage
-    model_usage: ModelUsage
+    reports_by_hour: list[HourlyStat] = Field(default_factory=list)
+
+    top_reported_users: list[TopReportedUser] = Field(default_factory=list)
+
+    # Model usage keyed by model id. A fixed set of per-model fields meant the
+    # dashboard silently reported zeros the moment a model name changed.
+    model_usage: dict[str, int] = Field(default_factory=dict)
+    total_tokens_used: int = 0
+
+
+class TrendPoint(BaseModel):
+    """A single point on a trend line."""
+
+    bucket: str
+    value: float
+    count: int = 0
 
 
 class TrendData(BaseModel):
-    """Time-series trend data."""
+    """Time-series trend data for one metric."""
+
     metric: str
-    period: str  # 7d, 30d, 90d
-    granularity: str  # hourly, daily
-    data: List[Dict[str, Any]]
+    period: str
+    granularity: str
+    data: list[TrendPoint] = Field(default_factory=list)
+
+
+class SystemInfo(BaseModel):
+    """Runtime configuration exposed to the dashboard."""
+
+    pipeline_version: str
+    primary_model: str
+    fallback_model: str
+    embedding_model: str
+    llm_provider: str = "google-gemini"
+    llm_configured: bool
+    guardrails: dict[str, Any] = Field(default_factory=dict)

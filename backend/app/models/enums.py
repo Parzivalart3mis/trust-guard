@@ -5,6 +5,7 @@ from enum import Enum
 
 class AbuseCategory(str, Enum):
     """Categories of abuse reports."""
+
     FRAUD_SCAM = "fraud_scam"
     HARASSMENT_BULLYING = "harassment_bullying"
     HATE_SPEECH = "hate_speech"
@@ -17,6 +18,7 @@ class AbuseCategory(str, Enum):
 
 class SeverityLevel(str, Enum):
     """Severity levels for triage results."""
+
     P0_CRITICAL = "P0_critical"
     P1_HIGH = "P1_high"
     P2_MEDIUM = "P2_medium"
@@ -26,6 +28,7 @@ class SeverityLevel(str, Enum):
 
 class ReportStatus(str, Enum):
     """Status of an abuse report."""
+
     SUBMITTED = "submitted"
     TRIAGING = "triaging"
     TRIAGED = "triaged"
@@ -37,6 +40,7 @@ class ReportStatus(str, Enum):
 
 class RecommendedAction(str, Enum):
     """Recommended enforcement actions."""
+
     NO_ACTION = "no_action"
     WARN_USER = "warn_user"
     RESTRICT_FEATURE = "restrict_feature"
@@ -51,6 +55,7 @@ class RecommendedAction(str, Enum):
 
 class ContentType(str, Enum):
     """Types of content that can be reported."""
+
     MESSAGE = "message"
     POST = "post"
     LISTING = "listing"
@@ -62,6 +67,7 @@ class ContentType(str, Enum):
 
 class ReportSource(str, Enum):
     """Source of the abuse report."""
+
     USER = "user"
     AUTOMOD = "automod"
     PROACTIVE_SCAN = "proactive_scan"
